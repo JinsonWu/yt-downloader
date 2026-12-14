@@ -27,7 +27,9 @@ target/
 # Runtime downloads, caches, and downloaded binaries
 output/
 libs/
+dist/
 
 # Runtime downloads, caches, and downloaded binaries
 output/
 libs/
+dist/

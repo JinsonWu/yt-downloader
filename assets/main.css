@@ -111,6 +111,46 @@ body {
     box-shadow: 0 0 0 3px rgba(229, 62, 62, 0.15);
 }
 
+.input-group {
+    display: flex;
+    gap: 0.6rem;
+    align-items: stretch;
+}
+
+.input-group .input {
+    flex: 1;
+    min-width: 0;
+}
+
+.btn-secondary {
+    padding: 0 1.1rem;
+    border: 2px solid #e2e8f0;
+    border-radius: 12px;
+    background: #edf2f7;
+    color: #2d3748;
+    font-size: 0.9rem;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: border-color 0.2s, background-color 0.2s;
+}
+
+.btn-secondary:hover:not(:disabled) {
+    background: #e2e8f0;
+    border-color: #cbd5e0;
+}
+
+.btn-secondary:focus {
+    outline: none;
+    border-color: #667eea;
+    box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.18);
+}
+
+.btn-secondary:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
 .select {
     cursor: pointer;
 }

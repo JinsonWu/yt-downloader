@@ -1,5 +1,6 @@
 mod downloader;
 
+use std::path::PathBuf;
 use dioxus::prelude::*;
 use downloader::{DownloadQuality, DownloadRequest, DownloadResult, DownloadStage};
 
@@ -30,14 +31,39 @@ fn App() -> Element {
 #[component]
 pub fn UrlInput() -> Element {
     let mut url = use_signal(String::new);
-    let mut output_dir = use_signal(|| "output".to_string());
+    let mut output_dir = use_signal(|| downloader::default_output_dir().display().to_string());
     let mut output_file = use_signal(String::new);
     let mut quality = use_signal(|| DownloadQuality::Best);
     let mut status = use_signal(|| DownloadStatus::Idle);
+    let mut is_picking_dir = use_signal(|| false);
 
     let url_valid = downloader::is_valid_youtube_url(&url.read());
     let is_loading = matches!(*status.read(), DownloadStatus::Running(_));
     let can_submit = url_valid && !is_loading;
+
+    let browse_folder = move |_| {
+        if is_loading || is_picking_dir() {
+            return;
+        }
+        is_picking_dir.set(true);
+        let current_dir = output_dir.read().trim().to_string();
+
+        spawn(async move {
+            let mut dialog = rfd::AsyncFileDialog::new()
+                .set_title("Select Output Directory")
+                .set_can_create_directories(true);
+
+            let candidate = PathBuf::from(&current_dir);
+            if !current_dir.is_empty() && candidate.is_dir() {
+                dialog = dialog.set_directory(&candidate);
+            }
+
+            if let Some(folder) = dialog.pick_folder().await {
+                output_dir.set(folder.path().display().to_string());
+            }
+            is_picking_dir.set(false);
+        });
+    };
 
     let mut start_download = move |_| {
         if is_loading {
@@ -119,9 +145,9 @@ pub fn UrlInput() -> Element {
                         }
                     }
 
-                    div { class: "field-row",
-                        div { class: "field",
-                            label { class: "label", r#for: "output-dir", "Output Directory" }
+                    div { class: "field",
+                        label { class: "label", r#for: "output-dir", "Output Directory" }
+                        div { class: "input-group",
                             input {
                                 id: "output-dir",
                                 class: "input",
@@ -133,8 +159,17 @@ pub fn UrlInput() -> Element {
                                     output_dir.set(event.value());
                                 },
                             }
+                            button {
+                                class: "btn-secondary",
+                                r#type: "button",
+                                disabled: is_loading || is_picking_dir(),
+                                onclick: browse_folder,
+                                "Browse..."
+                            }
                         }
+                    }
 
+                    div { class: "field-row",
                         div { class: "field",
                             label { class: "label", r#for: "quality", "Quality" }
                             select {
@@ -154,20 +189,20 @@ pub fn UrlInput() -> Element {
                                 }
                             }
                         }
-                    }
 
-                    div { class: "field",
-                        label { class: "label", r#for: "output-file", "Output Filename (optional)" }
-                        input {
-                            id: "output-file",
-                            class: "input",
-                            r#type: "text",
-                            placeholder: "Leave blank to use video title",
-                            value: "{output_file}",
-                            disabled: is_loading,
-                            oninput: move |event| {
-                                output_file.set(event.value());
-                            },
+                        div { class: "field",
+                            label { class: "label", r#for: "output-file", "Output Filename (optional)" }
+                            input {
+                                id: "output-file",
+                                class: "input",
+                                r#type: "text",
+                                placeholder: "Leave blank to use video title",
+                                value: "{output_file}",
+                                disabled: is_loading,
+                                oninput: move |event| {
+                                    output_file.set(event.value());
+                                },
+                            }
                         }
                     }
 

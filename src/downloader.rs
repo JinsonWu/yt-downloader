@@ -8,6 +8,78 @@ const DEFAULT_OUTPUT_DIR: &str = "output";
 const LIBRARIES_DIR: &str = "libs";
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(6000);
 
+/// Returns a writable default output directory (`~/Downloads` when available, else `"output"`).
+pub fn default_output_dir() -> PathBuf {
+    if let Some(home) = user_home_dir() {
+        let downloads = home.join("Downloads");
+        if downloads.is_dir() {
+            return downloads;
+        }
+        return home.join(DEFAULT_OUTPUT_DIR);
+    }
+    PathBuf::from(DEFAULT_OUTPUT_DIR)
+}
+
+/// Returns a writable directory for storing `yt-dlp` and `ffmpeg` binaries.
+/// Uses local `./libs` if it already exists and is writable (e.g. dev mode),
+/// otherwise falls back to the user's application support/data directory so
+/// bundled `.app` / `.dmg` installs work when launched from `/Applications`.
+pub fn resolve_libraries_dir() -> PathBuf {
+    let local = PathBuf::from(LIBRARIES_DIR);
+    if local.is_dir() && is_dir_writable(&local) {
+        return local;
+    }
+
+    #[cfg(target_os = "macos")]
+    if let Some(home) = user_home_dir() {
+        return home
+            .join("Library")
+            .join("Application Support")
+            .join("yt-downloader")
+            .join(LIBRARIES_DIR);
+    }
+
+    #[cfg(target_os = "windows")]
+    if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
+        if !local_app_data.trim().is_empty() {
+            return PathBuf::from(local_app_data)
+                .join("yt-downloader")
+                .join(LIBRARIES_DIR);
+        }
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        if let Ok(xdg) = std::env::var("XDG_DATA_HOME") {
+            if !xdg.trim().is_empty() {
+                return PathBuf::from(xdg).join("yt-downloader").join(LIBRARIES_DIR);
+            }
+        }
+        if let Some(home) = user_home_dir() {
+            return home
+                .join(".local")
+                .join("share")
+                .join("yt-downloader")
+                .join(LIBRARIES_DIR);
+        }
+    }
+
+    local
+}
+
+fn user_home_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
+fn is_dir_writable(dir: &Path) -> bool {
+    std::fs::metadata(dir)
+        .map(|m| !m.permissions().readonly())
+        .unwrap_or(false)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DownloadQuality {
     Best,
@@ -195,11 +267,11 @@ pub fn resolve_filename(requested: &str, fallback_title: &str, default_ext: &str
     }
 }
 
-/// Resolves the output directory, falling back to `"output"` if blank.
+/// Resolves the output directory, falling back to [`default_output_dir`] if blank.
 pub fn resolve_output_dir(requested: &str) -> PathBuf {
     let trimmed = requested.trim();
     if trimmed.is_empty() {
-        PathBuf::from(DEFAULT_OUTPUT_DIR)
+        default_output_dir()
     } else {
         PathBuf::from(trimmed)
     }
@@ -251,7 +323,13 @@ pub async fn download_video(
 
     on_stage(DownloadStage::PreparingBinaries);
 
-    let libraries_dir = PathBuf::from(LIBRARIES_DIR);
+    let libraries_dir = resolve_libraries_dir();
+    tokio::fs::create_dir_all(&libraries_dir).await.map_err(|e| {
+        format!(
+            "Failed to create binaries directory '{}': {e}",
+            libraries_dir.display()
+        )
+    })?;
     let mut fetcher = Youtube::with_new_binaries(libraries_dir, &output_dir)
         .await
         .map_err(|e| format!("Failed to initialize yt-dlp/ffmpeg: {e}"))?;
@@ -399,8 +477,8 @@ mod tests {
 
     #[test]
     fn resolves_default_output_dir() {
-        assert_eq!(resolve_output_dir(""), PathBuf::from("output"));
-        assert_eq!(resolve_output_dir("   "), PathBuf::from("output"));
+        assert_eq!(resolve_output_dir(""), default_output_dir());
+        assert_eq!(resolve_output_dir("   "), default_output_dir());
         assert_eq!(resolve_output_dir("/tmp/videos"), PathBuf::from("/tmp/videos"));
     }
 
