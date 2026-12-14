@@ -37,7 +37,9 @@ pub fn UrlInput() -> Element {
     let mut status = use_signal(|| DownloadStatus::Idle);
     let mut is_picking_dir = use_signal(|| false);
 
-    let url_valid = downloader::is_valid_youtube_url(&url.read());
+    let url_text = url.read().clone();
+    let url_valid = downloader::is_valid_youtube_url(&url_text);
+    let show_url_error = !url_text.is_empty() && !url_valid;
     let is_loading = matches!(*status.read(), DownloadStatus::Running(_));
     let can_submit = url_valid && !is_loading;
 
@@ -109,13 +111,31 @@ pub fn UrlInput() -> Element {
     };
 
     let current_status = status.read().clone();
+    let selected_quality = *quality.read();
 
     rsx! {
-        div { class: "page",
-            div { class: "card",
+        div { class: "app-shell",
+            div { class: "ambient-glow ambient-glow-left" }
+            div { class: "ambient-glow ambient-glow-right" }
+
+            main { class: "card",
                 header { class: "header",
-                    h1 { class: "title", "YouTube Downloader" }
-                    p { class: "subtitle", "Download YouTube videos or audio streams quickly" }
+                    div { class: "brand-badge",
+                        svg {
+                            class: "brand-icon",
+                            view_box: "0 0 24 24",
+                            fill: "none",
+                            stroke: "currentColor",
+                            stroke_width: "2",
+                            stroke_linecap: "round",
+                            stroke_linejoin: "round",
+                            polygon { points: "6 3 20 12 6 21 6 3" }
+                        }
+                    }
+                    div { class: "header-copy",
+                        h1 { class: "title", "YouTube Downloader" }
+                        p { class: "subtitle", "Fast, high-quality video & audio downloads" }
+                    }
                 }
 
                 form {
@@ -126,77 +146,123 @@ pub fn UrlInput() -> Element {
                     },
 
                     div { class: "field",
-                        label { class: "label", r#for: "yt-url", "YouTube URL" }
-                        input {
-                            id: "yt-url",
-                            class: if !url.read().is_empty() && !url_valid { "input input-invalid" } else { "input" },
-                            r#type: "url",
-                            placeholder: "https://www.youtube.com/watch?v=...",
-                            value: "{url}",
-                            disabled: is_loading,
-                            oninput: move |event| {
-                                url.set(event.value());
-                            },
+                        div { class: "label-row",
+                            label { class: "label", r#for: "yt-url", "Video URL" }
+                            if url_valid {
+                                span { class: "pill pill-valid", "Valid URL" }
+                            } else if show_url_error {
+                                span { class: "pill pill-error", "Invalid YouTube URL" }
+                            }
                         }
-                        if !url.read().is_empty() && !url_valid {
-                            span { class: "field-hint field-hint-error",
-                                "Enter a valid youtube.com or youtu.be URL"
+                        div { class: "input-wrap",
+                            svg {
+                                class: "input-icon",
+                                view_box: "0 0 24 24",
+                                fill: "none",
+                                stroke: "currentColor",
+                                stroke_width: "2",
+                                stroke_linecap: "round",
+                                stroke_linejoin: "round",
+                                path { d: "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" }
+                                path { d: "M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" }
+                            }
+                            input {
+                                id: "yt-url",
+                                class: if show_url_error { "input input-with-icon input-invalid" } else { "input input-with-icon" },
+                                r#type: "url",
+                                placeholder: "https://www.youtube.com/watch?v=...",
+                                value: "{url}",
+                                disabled: is_loading,
+                                oninput: move |event| {
+                                    url.set(event.value());
+                                },
                             }
                         }
                     }
 
                     div { class: "field",
-                        label { class: "label", r#for: "output-dir", "Output Directory" }
+                        label { class: "label", "Quality" }
+                        div { class: "quality-grid",
+                            for option in DownloadQuality::ALL {
+                                button {
+                                    r#type: "button",
+                                    class: if selected_quality == option {
+                                        "quality-pill quality-pill-active"
+                                    } else {
+                                        "quality-pill"
+                                    },
+                                    disabled: is_loading,
+                                    onclick: move |_| {
+                                        quality.set(option);
+                                    },
+                                    "{option.label()}"
+                                }
+                            }
+                        }
+                    }
+
+                    div { class: "field",
+                        label { class: "label", r#for: "output-dir", "Save Location" }
                         div { class: "input-group",
-                            input {
-                                id: "output-dir",
-                                class: "input",
-                                r#type: "text",
-                                placeholder: "output",
-                                value: "{output_dir}",
-                                disabled: is_loading,
-                                oninput: move |event| {
-                                    output_dir.set(event.value());
-                                },
+                            div { class: "input-wrap input-wrap-grow",
+                                svg {
+                                    class: "input-icon",
+                                    view_box: "0 0 24 24",
+                                    fill: "none",
+                                    stroke: "currentColor",
+                                    stroke_width: "2",
+                                    stroke_linecap: "round",
+                                    stroke_linejoin: "round",
+                                    path { d: "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" }
+                                }
+                                input {
+                                    id: "output-dir",
+                                    class: "input input-with-icon",
+                                    r#type: "text",
+                                    placeholder: "Select a folder...",
+                                    value: "{output_dir}",
+                                    disabled: is_loading,
+                                    oninput: move |event| {
+                                        output_dir.set(event.value());
+                                    },
+                                }
                             }
                             button {
                                 class: "btn-secondary",
                                 r#type: "button",
                                 disabled: is_loading || is_picking_dir(),
                                 onclick: browse_folder,
-                                "Browse..."
+                                "Browse"
                             }
                         }
                     }
 
-                    div { class: "field-row",
-                        div { class: "field",
-                            label { class: "label", r#for: "quality", "Quality" }
-                            select {
-                                id: "quality",
-                                class: "input select",
-                                value: "{quality.read().as_str()}",
-                                disabled: is_loading,
-                                onchange: move |event| {
-                                    quality.set(DownloadQuality::parse(&event.value()));
-                                },
-                                for option in DownloadQuality::ALL {
-                                    option {
-                                        value: "{option.as_str()}",
-                                        selected: *quality.read() == option,
-                                        "{option.label()}"
-                                    }
-                                }
-                            }
+                    div { class: "field",
+                        div { class: "label-row",
+                            label { class: "label", r#for: "output-file", "Filename" }
+                            span { class: "label-muted", "Optional — defaults to video title" }
                         }
-
-                        div { class: "field",
-                            label { class: "label", r#for: "output-file", "Output Filename (optional)" }
+                        div { class: "input-wrap",
+                            svg {
+                                class: "input-icon",
+                                view_box: "0 0 24 24",
+                                fill: "none",
+                                stroke: "currentColor",
+                                stroke_width: "2",
+                                stroke_linecap: "round",
+                                stroke_linejoin: "round",
+                                path { d: "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" }
+                                path { d: "M14 2v4a2 2 0 0 0 2 2h4" }
+                            }
                             input {
                                 id: "output-file",
-                                class: "input",
+                                class: "input input-with-icon",
                                 r#type: "text",
-                                placeholder: "Leave blank to use video title",
+                                placeholder: if selected_quality == DownloadQuality::AudioOnly {
+                                    "my-track.m4a"
+                                } else {
+                                    "my-video.mp4"
+                                },
                                 value: "{output_file}",
                                 disabled: is_loading,
                                 oninput: move |event| {
@@ -207,14 +273,32 @@ pub fn UrlInput() -> Element {
                     }
 
                     button {
-                        class: "btn",
+                        class: "btn-primary",
                         r#type: "submit",
                         disabled: !can_submit,
                         if is_loading {
                             span { class: "spinner" }
                             span { "Downloading..." }
                         } else {
-                            span { "Download" }
+                            svg {
+                                class: "btn-icon",
+                                view_box: "0 0 24 24",
+                                fill: "none",
+                                stroke: "currentColor",
+                                stroke_width: "2.2",
+                                stroke_linecap: "round",
+                                stroke_linejoin: "round",
+                                path { d: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" }
+                                polyline { points: "7 10 12 15 17 10" }
+                                line { x1: "12", y1: "15", x2: "12", y2: "3" }
+                            }
+                            span {
+                                if selected_quality == DownloadQuality::AudioOnly {
+                                    "Download Audio"
+                                } else {
+                                    "Download Video"
+                                }
+                            }
                         }
                     }
                 }
@@ -222,27 +306,62 @@ pub fn UrlInput() -> Element {
                 match current_status {
                     DownloadStatus::Idle => rsx! {},
                     DownloadStatus::Running(stage) => rsx! {
-                        div { class: "banner banner-info",
-                            span { class: "spinner spinner-sm" }
-                            span { "{stage}" }
+                        div { class: "status-card status-running",
+                            div { class: "status-row",
+                                span { class: "spinner spinner-sm" }
+                                span { class: "status-title", "{stage}" }
+                            }
+                            div { class: "progress-track",
+                                div { class: "progress-bar" }
+                            }
                         }
                     },
                     DownloadStatus::Success { title, path } => rsx! {
-                        div { class: "banner banner-success",
-                            div { class: "banner-title", "Download completed: {title}" }
-                            div { class: "banner-detail", "Saved to {path}" }
+                        div { class: "status-card status-success",
+                            div { class: "status-row",
+                                svg {
+                                    class: "status-icon",
+                                    view_box: "0 0 24 24",
+                                    fill: "none",
+                                    stroke: "currentColor",
+                                    stroke_width: "2.2",
+                                    stroke_linecap: "round",
+                                    stroke_linejoin: "round",
+                                    path { d: "M20 6 9 17l-5-5" }
+                                }
+                                div { class: "status-copy",
+                                    div { class: "status-title", "Downloaded {title}" }
+                                    div { class: "status-detail", "{path}" }
+                                }
+                            }
                         }
                     },
                     DownloadStatus::Error(message) => rsx! {
-                        div { class: "banner banner-error",
-                            div { class: "banner-title", "Download failed" }
-                            div { class: "banner-detail", "{message}" }
+                        div { class: "status-card status-error",
+                            div { class: "status-row",
+                                svg {
+                                    class: "status-icon",
+                                    view_box: "0 0 24 24",
+                                    fill: "none",
+                                    stroke: "currentColor",
+                                    stroke_width: "2.2",
+                                    stroke_linecap: "round",
+                                    stroke_linejoin: "round",
+                                    circle { cx: "12", cy: "12", r: "10" }
+                                    line { x1: "12", y1: "8", x2: "12", y2: "12" }
+                                    line { x1: "12", y1: "16", x2: "12.01", y2: "16" }
+                                }
+                                div { class: "status-copy",
+                                    div { class: "status-title", "Download failed" }
+                                    div { class: "status-detail", "{message}" }
+                                }
+                            }
                         }
                     },
                 }
 
                 footer { class: "footer",
-                    p { "Built with Rust & Dioxus" }
+                    span { "Rust + Dioxus • Parallel Stream Downloader" }
                 }
             }
         }

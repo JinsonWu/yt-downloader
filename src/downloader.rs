@@ -2,6 +2,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use yt_dlp::Youtube;
+use yt_dlp::fetcher::deps::{Libraries, LibraryInstaller};
 use yt_dlp::model::format_selector::{VideoCodecPreference, VideoQuality};
 
 const DEFAULT_OUTPUT_DIR: &str = "output";
@@ -80,6 +81,110 @@ fn is_dir_writable(dir: &Path) -> bool {
         .unwrap_or(false)
 }
 
+fn executable_name(base: &str) -> String {
+    if cfg!(target_os = "windows") {
+        format!("{base}.exe")
+    } else {
+        base.to_string()
+    }
+}
+
+/// Searches `libs_dir`, bundled app resources, common system binary folders
+/// (such as Homebrew on macOS, which GUI `.app` bundles do not inherit in `PATH`),
+/// and `PATH` for an existing executable.
+pub fn find_existing_binary(name: &str, libs_dir: &Path) -> Option<PathBuf> {
+    let exe_name = executable_name(name);
+
+    // 1. Primary libs directory
+    let in_libs = libs_dir.join(&exe_name);
+    if in_libs.is_file() {
+        return Some(in_libs);
+    }
+
+    // 2. Next to current executable or inside macOS .app Contents/Resources/libs
+    if let Ok(current_exe) = std::env::current_exe() {
+        if let Some(exe_dir) = current_exe.parent() {
+            let candidates = [
+                exe_dir.join(&exe_name),
+                exe_dir.join(LIBRARIES_DIR).join(&exe_name),
+                exe_dir.join("../Resources").join(&exe_name),
+                exe_dir.join("../Resources").join(LIBRARIES_DIR).join(&exe_name),
+            ];
+            for candidate in candidates {
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
+            }
+        }
+    }
+
+    // 3. System PATH
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            let candidate = dir.join(&exe_name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+
+    // 4. Common platform install locations (GUI apps on macOS often have a minimal PATH)
+    #[cfg(target_os = "macos")]
+    let common_dirs = [
+        "/opt/homebrew/bin",
+        "/usr/local/bin",
+        "/opt/local/bin",
+        "/usr/bin",
+    ];
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let common_dirs = ["/usr/local/bin", "/usr/bin", "/snap/bin"];
+    #[cfg(target_os = "windows")]
+    let common_dirs: [&str; 0] = [];
+
+    for dir in common_dirs {
+        let candidate = Path::new(dir).join(&exe_name);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+
+    None
+}
+
+async fn ensure_libraries() -> Result<Libraries, String> {
+    let libs_dir = resolve_libraries_dir();
+    tokio::fs::create_dir_all(&libs_dir).await.map_err(|e| {
+        format!(
+            "Failed to create binaries directory '{}': {e}",
+            libs_dir.display()
+        )
+    })?;
+
+    let installer = LibraryInstaller::new(libs_dir.clone());
+
+    let yt_dlp_path = match find_existing_binary("yt-dlp", &libs_dir) {
+        Some(path) => path,
+        None => installer.install_youtube(None).await.map_err(|e| {
+            format!(
+                "Could not find or download yt-dlp ({e}). Install it via Homebrew (`brew install yt-dlp`) or place it in '{}'.",
+                libs_dir.display()
+            )
+        })?,
+    };
+
+    let ffmpeg_path = match find_existing_binary("ffmpeg", &libs_dir) {
+        Some(path) => path,
+        None => installer.install_ffmpeg(None).await.map_err(|e| {
+            format!(
+                "Could not find or download ffmpeg ({e}). Install it via Homebrew (`brew install ffmpeg`) or place it in '{}'.",
+                libs_dir.display()
+            )
+        })?,
+    };
+
+    Ok(Libraries::new(yt_dlp_path, ffmpeg_path))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DownloadQuality {
     Best,
@@ -100,31 +205,11 @@ impl DownloadQuality {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Best => "Best available",
-            Self::High1080p => "1080p (High)",
-            Self::Medium720p => "720p (Medium)",
-            Self::Low480p => "480p (Low)",
-            Self::AudioOnly => "Audio only (M4A)",
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Best => "best",
+            Self::Best => "Best",
             Self::High1080p => "1080p",
             Self::Medium720p => "720p",
             Self::Low480p => "480p",
-            Self::AudioOnly => "audio",
-        }
-    }
-
-    pub fn parse(value: &str) -> Self {
-        match value {
-            "1080p" => Self::High1080p,
-            "720p" => Self::Medium720p,
-            "480p" => Self::Low480p,
-            "audio" => Self::AudioOnly,
-            _ => Self::Best,
+            Self::AudioOnly => "Audio M4A",
         }
     }
 
@@ -323,16 +408,9 @@ pub async fn download_video(
 
     on_stage(DownloadStage::PreparingBinaries);
 
-    let libraries_dir = resolve_libraries_dir();
-    tokio::fs::create_dir_all(&libraries_dir).await.map_err(|e| {
-        format!(
-            "Failed to create binaries directory '{}': {e}",
-            libraries_dir.display()
-        )
-    })?;
-    let mut fetcher = Youtube::with_new_binaries(libraries_dir, &output_dir)
-        .await
-        .map_err(|e| format!("Failed to initialize yt-dlp/ffmpeg: {e}"))?;
+    let libraries = ensure_libraries().await?;
+    let mut fetcher = Youtube::new(libraries, &output_dir)
+        .map_err(|e| format!("Failed to initialize downloader: {e}"))?;
     fetcher.with_timeout(DOWNLOAD_TIMEOUT);
 
     on_stage(DownloadStage::FetchingInfo);
@@ -503,11 +581,21 @@ mod tests {
     }
 
     #[test]
-    fn parses_quality_values() {
-        for q in DownloadQuality::ALL {
-            assert_eq!(DownloadQuality::parse(q.as_str()), q);
-        }
-        assert_eq!(DownloadQuality::parse("unknown"), DownloadQuality::Best);
+    fn finds_binary_in_libs_dir() {
+        let dir = std::env::temp_dir().join(format!(
+            "yt_downloader_bin_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let fake_bin = dir.join(executable_name("yt-dlp-fake-test"));
+        std::fs::write(&fake_bin, b"").unwrap();
+
+        assert_eq!(find_existing_binary("yt-dlp-fake-test", &dir), Some(fake_bin));
+        assert_eq!(find_existing_binary("definitely-missing-bin-xyz", &dir), None);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
