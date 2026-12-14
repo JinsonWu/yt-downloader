@@ -145,15 +145,21 @@ cargo clippy --all-targets -- -D warnings
 ```text
 .
 ├── src/
+│   ├── lib.rs           # Library exports for shared modules and integration tests
 │   ├── main.rs          # Dioxus desktop UI, state management, and event handlers
-│   └── downloader.rs    # Download pipeline, URL validation, sanitization, and tests
+│   └── downloader.rs    # Download pipeline, binary discovery, URL validation, and sanitization
+├── tests/
+│   ├── downloader_unit.rs  # Fast, offline unit tests
+│   └── live_download.rs    # Ignored end-to-end live YouTube download test
 ├── assets/
 │   ├── main.css         # Application stylesheet and animations
-│   └── favicon.ico      # App icon
+│   ├── icon.icns        # macOS Retina application icon
+│   ├── icon.png         # 1024x1024 application icon
+│   └── favicon.ico      # Multi-size favicon / Windows icon
 ├── libs/                # Auto-managed yt-dlp and ffmpeg binaries (gitignored)
 ├── output/              # Default download & cache directory (gitignored)
 ├── Cargo.toml           # Dependencies, features, and bundle metadata
-└── Dioxus.toml          # Dioxus configuration
+└── Dioxus.toml          # Dioxus and bundle configuration
 ```
 
 ---

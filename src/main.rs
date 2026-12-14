@@ -1,8 +1,8 @@
-mod downloader;
-
 use std::path::PathBuf;
 use dioxus::prelude::*;
-use downloader::{DownloadQuality, DownloadRequest, DownloadResult, DownloadStage};
+use yt_downloader::downloader::{
+    self, DownloadQuality, DownloadRequest, DownloadResult, DownloadStage,
+};
 
 const FAVICON: Asset = asset!("/assets/favicon.ico");
 const MAIN_CSS: Asset = asset!("/assets/main.css");
