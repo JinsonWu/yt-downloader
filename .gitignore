@@ -23,3 +23,11 @@ target/
 # temp files
 .DS_Store
 ._*
+
+# Runtime downloads, caches, and downloaded binaries
+output/
+libs/
+
+# Runtime downloads, caches, and downloaded binaries
+output/
+libs/

@@ -1,13 +1,21 @@
+mod downloader;
+
 use dioxus::prelude::*;
-use yt_dlp::Youtube;
-use std::path::PathBuf;
-use std::time::Duration;
+use downloader::{DownloadQuality, DownloadRequest, DownloadResult, DownloadStage};
 
 const FAVICON: Asset = asset!("/assets/favicon.ico");
 const MAIN_CSS: Asset = asset!("/assets/main.css");
 
 fn main() {
     dioxus::launch(App);
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum DownloadStatus {
+    Idle,
+    Running(DownloadStage),
+    Success { title: String, path: String },
+    Error(String),
 }
 
 #[component]
@@ -21,212 +29,187 @@ fn App() -> Element {
 
 #[component]
 pub fn UrlInput() -> Element {
-    let mut url = use_signal(|| String::new());
-    let mut output_dir = use_signal(|| String::new());
-    let mut output_file = use_signal(|| String::new());
-    let mut is_valid_url = use_signal(|| false);
-    let mut is_successful_downloaded = use_signal(|| false);
-    let mut is_loading = use_signal(|| false);
+    let mut url = use_signal(String::new);
+    let mut output_dir = use_signal(|| "output".to_string());
+    let mut output_file = use_signal(String::new);
+    let mut quality = use_signal(|| DownloadQuality::Best);
+    let mut status = use_signal(|| DownloadStatus::Idle);
+
+    let url_valid = downloader::is_valid_youtube_url(&url.read());
+    let is_loading = matches!(*status.read(), DownloadStatus::Running(_));
+    let can_submit = url_valid && !is_loading;
+
+    let mut start_download = move |_| {
+        if is_loading {
+            return;
+        }
+
+        let current_url = url.read().trim().to_string();
+        if !downloader::is_valid_youtube_url(&current_url) {
+            status.set(DownloadStatus::Error(
+                "Please enter a valid YouTube URL (e.g. https://www.youtube.com/watch?v=...)."
+                    .to_string(),
+            ));
+            return;
+        }
+
+        let request = DownloadRequest {
+            url: current_url,
+            output_dir: output_dir.read().clone(),
+            output_file: output_file.read().clone(),
+            quality: *quality.read(),
+        };
+
+        status.set(DownloadStatus::Running(DownloadStage::PreparingBinaries));
+
+        spawn(async move {
+            let result = downloader::download_video(request, |stage| {
+                status.set(DownloadStatus::Running(stage));
+            })
+            .await;
+
+            match result {
+                Ok(DownloadResult { title, output_path }) => {
+                    status.set(DownloadStatus::Success {
+                        title,
+                        path: output_path.display().to_string(),
+                    });
+                }
+                Err(err) => {
+                    status.set(DownloadStatus::Error(err));
+                }
+            }
+        });
+    };
+
+    let current_status = status.read().clone();
 
     rsx! {
-        div {
-            style: "min-height: 100vh; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); display: flex; align-items: center; justify-content: center; padding: 2rem;",
-            
-            div {
-                style: "background: white; border-radius: 20px; box-shadow: 0 20px 40px rgba(0,0,0,0.1); padding: 3rem; max-width: 600px; width: 100%;",
-                
-                // Header
-                div {
-                    style: "text-align: center; margin-bottom: 2.5rem;",
-                    
-                    h1 {
-                        style: "color: #2d3748; font-size: 2.5rem; font-weight: 700; margin: 0 0 0.5rem 0;",
-                        "🎬 YouTube Downloader"
-                    }
-                    
-                    p {
-                        style: "color: #718096; font-size: 1.1rem; margin: 0;",
-                        "Download your favorite YouTube videos with ease"
-                    }
+        div { class: "page",
+            div { class: "card",
+                header { class: "header",
+                    h1 { class: "title", "YouTube Downloader" }
+                    p { class: "subtitle", "Download YouTube videos or audio streams quickly" }
                 }
-                
-                // Form Container
-                div {
-                    style: "display: flex; flex-direction: column; gap: 1.5rem;",
-                    
-                    // URL Input Group
-                    div {
-                        style: "display: flex; flex-direction: column; gap: 0.5rem;",
-                        
-                        label {
-                            style: "color: #4a5568; font-weight: 600; font-size: 0.95rem;",
-                            "YouTube URL"
-                        }
-                        
+
+                form {
+                    class: "form",
+                    onsubmit: move |event| {
+                        event.prevent_default();
+                        start_download(());
+                    },
+
+                    div { class: "field",
+                        label { class: "label", r#for: "yt-url", "YouTube URL" }
                         input {
+                            id: "yt-url",
+                            class: if !url.read().is_empty() && !url_valid { "input input-invalid" } else { "input" },
                             r#type: "url",
                             placeholder: "https://www.youtube.com/watch?v=...",
                             value: "{url}",
+                            disabled: is_loading,
                             oninput: move |event| {
-                                let new_url = event.value().to_string();
-                                url.set(new_url.clone());
-                                // Basic URL validation
-                                is_valid_url.set(new_url.contains("youtube.com") || new_url.contains("youtu.be"));
+                                url.set(event.value());
                             },
-                            style: "padding: 1rem; border: 2px solid #e2e8f0; border-radius: 12px; font-size: 1rem; outline: none; transition: border-color 0.2s; background: #f7fafc;",
+                        }
+                        if !url.read().is_empty() && !url_valid {
+                            span { class: "field-hint field-hint-error",
+                                "Enter a valid youtube.com or youtu.be URL"
+                            }
                         }
                     }
 
-                    // Output File Input Group
-                    div {
-                        style: "display: flex; flex-direction: column; gap: 0.5rem;",
-                        
-                        label {
-                            style: "color: #4a5568; font-weight: 600; font-size: 0.95rem;",
-                            "Output Directory"
+                    div { class: "field-row",
+                        div { class: "field",
+                            label { class: "label", r#for: "output-dir", "Output Directory" }
+                            input {
+                                id: "output-dir",
+                                class: "input",
+                                r#type: "text",
+                                placeholder: "output",
+                                value: "{output_dir}",
+                                disabled: is_loading,
+                                oninput: move |event| {
+                                    output_dir.set(event.value());
+                                },
+                            }
                         }
-                        
-                        input {
-                            r#type: "text",
-                            placeholder: "output",
-                            value: "{output_dir}",
-                            oninput: move |event| {
-                                let new_output_dir = event.value().to_string();
-                                output_dir.set(new_output_dir.clone());
-                            },
-                            style: "padding: 1rem; border: 2px solid #e2e8f0; border-radius: 12px; font-size: 1rem; outline: none; transition: border-color 0.2s; background: #f7fafc;",
+
+                        div { class: "field",
+                            label { class: "label", r#for: "quality", "Quality" }
+                            select {
+                                id: "quality",
+                                class: "input select",
+                                value: "{quality.read().as_str()}",
+                                disabled: is_loading,
+                                onchange: move |event| {
+                                    quality.set(DownloadQuality::parse(&event.value()));
+                                },
+                                for option in DownloadQuality::ALL {
+                                    option {
+                                        value: "{option.as_str()}",
+                                        selected: *quality.read() == option,
+                                        "{option.label()}"
+                                    }
+                                }
+                            }
                         }
                     }
-                    
-                    // Output File Input Group
-                    div {
-                        style: "display: flex; flex-direction: column; gap: 0.5rem;",
-                        
-                        label {
-                            style: "color: #4a5568; font-weight: 600; font-size: 0.95rem;",
-                            "Output Filename"
-                        }
-                        
+
+                    div { class: "field",
+                        label { class: "label", r#for: "output-file", "Output Filename (optional)" }
                         input {
+                            id: "output-file",
+                            class: "input",
                             r#type: "text",
-                            placeholder: "my-video.mp4",
+                            placeholder: "Leave blank to use video title",
                             value: "{output_file}",
+                            disabled: is_loading,
                             oninput: move |event| {
-                                let new_output_file = event.value().to_string();
-                                output_file.set(new_output_file.clone());
+                                output_file.set(event.value());
                             },
-                            style: "padding: 1rem; border: 2px solid #e2e8f0; border-radius: 12px; font-size: 1rem; outline: none; transition: border-color 0.2s; background: #f7fafc;",
                         }
                     }
-                    
-                    // Download Button with Loading State
+
                     button {
-                        disabled: "{!is_valid_url() || is_loading()}",
-                        onclick: move |_| {
-                            is_successful_downloaded.set(false);
-                            is_loading.set(true);
-                            let current_url = url.read();
-                            if !current_url.is_empty() {
-                                println!("Processing URL: {}", current_url);
-                                let url_clone = current_url.clone();
-                                let output_file_clone = output_file.read().clone();
-                                let output_dir_clone = output_dir.read().clone();
-                                spawn(async move {
-                                    if let Err(e) = download_video(&url_clone, &output_dir_clone, &output_file_clone).await {
-                                        eprintln!("Download failed: {}", e);
-                                    }
-                                    else {
-                                        println!("Download completed successfully!");
-                                        // Show success message in a popup or alert
-                                        is_successful_downloaded.set(true);
-                                    }
-                                    is_loading.set(false);
-                                });
-                            }
-                        },
-                        style: "background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border: none; border-radius: 12px; padding: 1rem 2rem; font-size: 1.1rem; font-weight: 600; cursor: pointer; transition: transform 0.2s, box-shadow 0.2s; margin-top: 1rem; display: flex; align-items: center; justify-content: center; gap: 0.5rem;",
-                        
-                        if is_loading() {
-                            div {
-                                style: "width: 20px; height: 20px; border: 2px solid transparent; border-top: 2px solid white; border-radius: 50%; transform: rotate(0deg);",
-                            }
-                        }
-                        
-                        if is_loading() {
-                            "Downloading..."
+                        class: "btn",
+                        r#type: "submit",
+                        disabled: !can_submit,
+                        if is_loading {
+                            span { class: "spinner" }
+                            span { "Downloading..." }
                         } else {
-                            "🚀 Download Video"
+                            span { "Download" }
                         }
                     }
                 }
-                
-                // Loading Message
-                if is_loading() {
-                    div {
-                        style: "margin-top: 2rem; padding: 1rem; background: linear-gradient(135deg, #4299e1 0%, #3182ce 100%); color: white; border-radius: 12px; text-align: center;",
-                        
-                        div {
-                            style: "display: flex; align-items: center; justify-content: center; gap: 0.5rem;",
-                            
-                            div {
-                                style: "width: 16px; height: 16px; border: 2px solid transparent; border-top: 2px solid white; border-radius: 50%;",
-                            }
-                            span { "Downloading video... Please wait" }
+
+                match current_status {
+                    DownloadStatus::Idle => rsx! {},
+                    DownloadStatus::Running(stage) => rsx! {
+                        div { class: "banner banner-info",
+                            span { class: "spinner spinner-sm" }
+                            span { "{stage}" }
                         }
-                    }
-                }
-                
-                // Success Message
-                if is_successful_downloaded() {
-                    div {
-                        style: "margin-top: 2rem; padding: 1rem; background: linear-gradient(135deg, #48bb78 0%, #38a169 100%); color: white; border-radius: 12px; text-align: center;",
-                        
-                        div {
-                            style: "display: flex; align-items: center; justify-content: center; gap: 0.5rem;",
-                            
-                            span { "✅" }
-                            span { "Download completed successfully!" }
+                    },
+                    DownloadStatus::Success { title, path } => rsx! {
+                        div { class: "banner banner-success",
+                            div { class: "banner-title", "Download completed: {title}" }
+                            div { class: "banner-detail", "Saved to {path}" }
                         }
-                    }
+                    },
+                    DownloadStatus::Error(message) => rsx! {
+                        div { class: "banner banner-error",
+                            div { class: "banner-title", "Download failed" }
+                            div { class: "banner-detail", "{message}" }
+                        }
+                    },
                 }
-                
-                // Footer
-                div {
-                    style: "margin-top: 2rem; text-align: center; padding-top: 2rem; border-top: 1px solid #e2e8f0;",
-                    
-                    p {
-                        style: "color: #a0aec0; font-size: 0.9rem; margin: 0;",
-                        "Built with ❤️ using Rust & Dioxus"
-                    }
+
+                footer { class: "footer",
+                    p { "Built with Rust & Dioxus" }
                 }
             }
         }
     }
-}
-
-pub async fn download_video(url: &str, output_dir: &str, output_file: &str) -> Result<(), Box<dyn std::error::Error>> {
-    let libraries_dir = PathBuf::from("libs");
-    let output_dir = PathBuf::from(output_dir);
-    
-    let mut fetcher = Youtube::with_new_binaries(libraries_dir, output_dir).await?;
-    fetcher.with_timeout(Duration::from_secs(6000));
-
-    let video = fetcher.fetch_video_infos(url.to_string()).await?;
-
-    let audio_format = video.best_audio_format().unwrap();
-    fetcher.download_format(&audio_format, "temp_audio.mp3").await?;
-    println!("Downloaded audio format: {} finished.", audio_format.format);
-
-    let video_format = video.worst_video_format().unwrap();
-    fetcher.download_format(&video_format, "temp_video.mp4").await?;
-    println!("Downloaded video format: {} finished.", video_format.format);
-
-    println!("Combining audio and video...");
-    let output_path = fetcher.combine_audio_and_video("temp_audio.mp3", "temp_video.mp4", output_file).await?;
-
-    // Clean up temporary files
-    let _ = std::fs::remove_file("temp_audio.mp3");
-    let _ = std::fs::remove_file("temp_video.mp4");
-    println!("Download completed successfully! Output file: {}", output_path.display());
-    Ok(())
 }

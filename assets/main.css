@@ -1,46 +1,225 @@
-/* App-wide styling */
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
+html,
 body {
-    background-color: #0f1116;
-    color: #ffffff;
-    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-    margin: 20px;
-}
-
-#hero {
     margin: 0;
+    padding: 0;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell,
+        sans-serif;
+    -webkit-font-smoothing: antialiased;
+}
+
+.page {
+    min-height: 100vh;
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
     display: flex;
-    flex-direction: column;
-    justify-content: center;
     align-items: center;
+    justify-content: center;
+    padding: 2rem;
 }
 
-#links {
-    width: 400px;
-    text-align: left;
-    font-size: x-large;
-    color: white;
+.card {
+    background: #ffffff;
+    border-radius: 20px;
+    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.15);
+    padding: 2.5rem;
+    max-width: 600px;
+    width: 100%;
+}
+
+.header {
+    text-align: center;
+    margin-bottom: 2rem;
+}
+
+.title {
+    color: #2d3748;
+    font-size: 2.1rem;
+    font-weight: 700;
+    margin: 0 0 0.4rem 0;
+}
+
+.subtitle {
+    color: #718096;
+    font-size: 1rem;
+    margin: 0;
+}
+
+.form {
     display: flex;
     flex-direction: column;
+    gap: 1.25rem;
 }
 
-#links a {
-    color: white;
-    text-decoration: none;
-    margin-top: 20px;
-    margin: 10px 0px;
-    border: white 1px solid;
-    border-radius: 5px;
-    padding: 10px;
+.field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    flex: 1;
 }
 
-#links a:hover {
-    background-color: #1f1f1f;
+.field-row {
+    display: flex;
+    gap: 1rem;
+}
+
+@media (max-width: 520px) {
+    .field-row {
+        flex-direction: column;
+    }
+}
+
+.label {
+    color: #4a5568;
+    font-weight: 600;
+    font-size: 0.9rem;
+}
+
+.input {
+    width: 100%;
+    padding: 0.85rem 1rem;
+    border: 2px solid #e2e8f0;
+    border-radius: 12px;
+    font-size: 0.95rem;
+    color: #2d3748;
+    background: #f7fafc;
+    outline: none;
+    transition: border-color 0.2s, background-color 0.2s, box-shadow 0.2s;
+}
+
+.input:focus {
+    border-color: #667eea;
+    background: #ffffff;
+    box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.18);
+}
+
+.input:disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
+}
+
+.input-invalid {
+    border-color: #e53e3e;
+}
+
+.input-invalid:focus {
+    border-color: #e53e3e;
+    box-shadow: 0 0 0 3px rgba(229, 62, 62, 0.15);
+}
+
+.select {
     cursor: pointer;
 }
 
-#header {
-    max-width: 1200px;
+.field-hint {
+    font-size: 0.8rem;
 }
 
+.field-hint-error {
+    color: #c53030;
+}
 
+.btn {
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    color: #ffffff;
+    border: none;
+    border-radius: 12px;
+    padding: 0.95rem 1.75rem;
+    font-size: 1.05rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 0.15s, box-shadow 0.15s, opacity 0.15s;
+    margin-top: 0.5rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+}
 
+.btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 8px 20px rgba(102, 126, 234, 0.35);
+}
+
+.btn:active:not(:disabled) {
+    transform: translateY(0);
+}
+
+.btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.spinner {
+    width: 18px;
+    height: 18px;
+    border: 2px solid rgba(255, 255, 255, 0.35);
+    border-top-color: #ffffff;
+    border-radius: 50%;
+    animation: spin 0.75s linear infinite;
+    display: inline-block;
+    flex-shrink: 0;
+}
+
+.spinner-sm {
+    width: 15px;
+    height: 15px;
+}
+
+@keyframes spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+.banner {
+    margin-top: 1.5rem;
+    padding: 1rem 1.25rem;
+    border-radius: 12px;
+    color: #ffffff;
+    font-size: 0.95rem;
+    word-break: break-word;
+}
+
+.banner-info {
+    background: linear-gradient(135deg, #4299e1 0%, #3182ce 100%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+}
+
+.banner-success {
+    background: linear-gradient(135deg, #48bb78 0%, #38a169 100%);
+}
+
+.banner-error {
+    background: linear-gradient(135deg, #f56565 0%, #c53030 100%);
+}
+
+.banner-title {
+    font-weight: 600;
+    margin-bottom: 0.25rem;
+}
+
+.banner-detail {
+    font-size: 0.85rem;
+    opacity: 0.95;
+}
+
+.footer {
+    margin-top: 2rem;
+    text-align: center;
+    padding-top: 1.25rem;
+    border-top: 1px solid #e2e8f0;
+}
+
+.footer p {
+    color: #a0aec0;
+    font-size: 0.85rem;
+    margin: 0;
+}

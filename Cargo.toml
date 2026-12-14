@@ -9,7 +9,7 @@ edition = "2024"
 [dependencies]
 dioxus = { version = "0.6.0", features = [] }
 yt-dlp = { version = "1.3.4", features = [] }
-tokio = { version = "1.0", features = ["full"] }
+tokio = { version = "1.0", features = ["rt-multi-thread", "macros", "fs", "time"] }
 
 [features]
 default = ["desktop"]
