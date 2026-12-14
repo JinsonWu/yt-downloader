@@ -31,7 +31,7 @@ inherits = "dev"
 [package.metadata.bundle]
 name = "YouTube Downloader"
 identifier = "com.jinsonwu.yt-downloader"
-icon = ["assets/favicon.ico"]
+icon = ["assets/icon.icns", "assets/icon.png", "assets/favicon.ico"]
 version = "0.1.0"
 resources = ["assets/*"]
 copyright = "Copyright (c) 2025 Jinson Wu. All rights reserved."

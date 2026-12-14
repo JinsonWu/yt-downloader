@@ -4,7 +4,7 @@ name = "YouTube Downloader"
 [bundle]
 identifier = "com.jinsonwu.yt-downloader"
 publisher = "Jinson Wu"
-icon = ["assets/favicon.ico"]
+icon = ["assets/icon.icns", "assets/icon.png", "assets/favicon.ico"]
 copyright = "Copyright (c) 2025 Jinson Wu. All rights reserved."
 category = "Utility"
 short_description = "A YouTube video downloader built with Rust"
