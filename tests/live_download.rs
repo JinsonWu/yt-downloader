@@ -48,14 +48,20 @@ async fn real_youtube_download_and_cleanup() {
     assert!(stages.iter().any(|s| matches!(s, DownloadStage::DownloadingStreams { .. })));
     assert!(stages.iter().any(|s| matches!(s, DownloadStage::CombiningStreams { .. })));
 
-    // Verify no temp files were left behind
-    for entry in std::fs::read_dir(&test_dir).unwrap() {
-        let name = entry.unwrap().file_name().to_string_lossy().to_string();
-        assert!(
-            !name.starts_with("temp_audio_") && !name.starts_with("temp_video_"),
-            "Leftover temp file found: {name}"
-        );
-    }
+    // Verify output_dir contains ONLY the finished video (no cache/ folder or temp files)
+    assert!(
+        !test_dir.join("cache").exists(),
+        "Cache directory must live in system temp, not in output_dir"
+    );
+    let entries: Vec<String> = std::fs::read_dir(&test_dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+        .collect();
+    assert_eq!(
+        entries.len(),
+        1,
+        "Expected only the final output file in output_dir, found: {entries:?}"
+    );
 
     let _ = std::fs::remove_dir_all(&test_dir);
 }

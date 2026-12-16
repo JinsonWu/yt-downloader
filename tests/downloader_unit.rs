@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use yt_downloader::downloader::{
-    default_output_dir, find_existing_binary, is_valid_youtube_url, resolve_filename,
-    resolve_output_dir, unique_filename_in_dir,
+    default_output_dir, find_existing_binary, is_valid_youtube_url, move_file, resolve_filename,
+    resolve_output_dir, temp_work_dir, unique_filename_in_dir,
 };
 
 #[test]
@@ -90,4 +90,35 @@ fn finds_binary_in_libs_dir() {
     assert_eq!(find_existing_binary("definitely-missing-bin-xyz", &dir), None);
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn temp_work_dir_lives_inside_system_temp() {
+    let work_dir = temp_work_dir();
+    assert!(work_dir.starts_with(std::env::temp_dir()));
+    assert_eq!(work_dir.file_name().and_then(|n| n.to_str()), Some("yt-downloader"));
+}
+
+#[tokio::test]
+async fn moves_staged_file_to_output_dir() {
+    let base = std::env::temp_dir().join(format!(
+        "yt_downloader_move_test_{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&base);
+    let src_dir = base.join("stage");
+    let dst_dir = base.join("out");
+    std::fs::create_dir_all(&src_dir).unwrap();
+    std::fs::create_dir_all(&dst_dir).unwrap();
+
+    let src = src_dir.join("staged.mp4");
+    let dst = dst_dir.join("final.mp4");
+    std::fs::write(&src, b"video-bytes").unwrap();
+
+    move_file(&src, &dst).await.unwrap();
+
+    assert!(!src.exists());
+    assert_eq!(std::fs::read(&dst).unwrap(), b"video-bytes");
+
+    let _ = std::fs::remove_dir_all(&base);
 }

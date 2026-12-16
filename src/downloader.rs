@@ -9,6 +9,26 @@ const DEFAULT_OUTPUT_DIR: &str = "output";
 const LIBRARIES_DIR: &str = "libs";
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(6000);
 
+/// Returns the system temporary working directory used by `yt-dlp` for its
+/// SQLite caches (`cache/`) and temporary stream files so the user's output
+/// directory stays completely clean.
+pub fn temp_work_dir() -> PathBuf {
+    std::env::temp_dir().join("yt-downloader")
+}
+
+/// Moves `src` to `dst`, falling back to copy + remove when `src` and `dst`
+/// live on different filesystems/volumes (e.g. system temp vs external drive).
+pub async fn move_file(src: &Path, dst: &Path) -> Result<(), std::io::Error> {
+    match tokio::fs::rename(src, dst).await {
+        Ok(()) => Ok(()),
+        Err(_) => {
+            tokio::fs::copy(src, dst).await?;
+            let _ = tokio::fs::remove_file(src).await;
+            Ok(())
+        }
+    }
+}
+
 /// Returns a writable default output directory (`~/Downloads` when available, else `"output"`).
 pub fn default_output_dir() -> PathBuf {
     if let Some(home) = user_home_dir() {
@@ -406,10 +426,17 @@ pub async fn download_video(
         .await
         .map_err(|e| format!("Failed to create output directory '{}': {e}", output_dir.display()))?;
 
+    let work_dir = temp_work_dir();
+    tokio::fs::create_dir_all(&work_dir)
+        .await
+        .map_err(|e| format!("Failed to create temp directory '{}': {e}", work_dir.display()))?;
+
     on_stage(DownloadStage::PreparingBinaries);
 
     let libraries = ensure_libraries().await?;
-    let mut fetcher = Youtube::new(libraries, &output_dir)
+    // Pass `work_dir` (in system temp) to `Youtube::new` so `cache/video_cache.db`,
+    // `cache/downloads.db`, and intermediate streams never pollute `output_dir`.
+    let mut fetcher = Youtube::new(libraries, &work_dir)
         .map_err(|e| format!("Failed to initialize downloader: {e}"))?;
     fetcher.with_timeout(DOWNLOAD_TIMEOUT);
 
@@ -438,6 +465,7 @@ pub async fn download_video(
         request.quality.default_extension(),
     );
     let final_filename = unique_filename_in_dir(&output_dir, &requested_filename);
+    let final_output_path = output_dir.join(&final_filename);
 
     let audio_format = video
         .best_audio_format()
@@ -448,12 +476,20 @@ pub async fn download_video(
             title: title.clone(),
         });
 
-        let output_path = fetcher
-            .download_format(audio_format, &final_filename)
+        let temp_output_name = unique_filename_in_dir(&work_dir, &format!("temp_out_{}.m4a", video.id));
+        let staged_path = fetcher
+            .download_format(audio_format, &temp_output_name)
             .await
             .map_err(|e| format!("Failed to download audio stream: {e}"))?;
 
-        return Ok(DownloadResult { title, output_path });
+        move_file(&staged_path, &final_output_path)
+            .await
+            .map_err(|e| format!("Failed to save audio file to '{}': {e}", final_output_path.display()))?;
+
+        return Ok(DownloadResult {
+            title,
+            output_path: final_output_path,
+        });
     }
 
     let video_quality = request
@@ -468,8 +504,8 @@ pub async fn download_video(
 
     let temp_audio_name = format!("temp_audio_{}.m4a", video.id);
     let temp_video_name = format!("temp_video_{}.mp4", video.id);
-    let temp_audio_path = output_dir.join(&temp_audio_name);
-    let temp_video_path = output_dir.join(&temp_video_name);
+    let temp_audio_path = work_dir.join(&temp_audio_name);
+    let temp_video_path = work_dir.join(&temp_video_name);
 
     on_stage(DownloadStage::DownloadingStreams {
         title: title.clone(),
@@ -494,16 +530,28 @@ pub async fn download_video(
         title: title.clone(),
     });
 
+    let temp_combined_name = unique_filename_in_dir(&work_dir, &format!("temp_out_{}.mp4", video.id));
     let combine_res = fetcher
-        .combine_audio_and_video(&temp_audio_name, &temp_video_name, &final_filename)
+        .combine_audio_and_video(&temp_audio_name, &temp_video_name, &temp_combined_name)
         .await;
 
-    // Always clean up temporary files from the output directory, whether combine succeeded or failed.
+    // Always clean up temporary stream files from the temp work directory.
     cleanup_temp_files(&temp_audio_path, &temp_video_path).await;
 
-    let output_path = combine_res.map_err(|e| format!("Failed to combine audio and video: {e}"))?;
+    let staged_output = combine_res.map_err(|e| format!("Failed to combine audio and video: {e}"))?;
 
-    Ok(DownloadResult { title, output_path })
+    if let Err(e) = move_file(&staged_output, &final_output_path).await {
+        let _ = tokio::fs::remove_file(&staged_output).await;
+        return Err(format!(
+            "Failed to save video file to '{}': {e}",
+            final_output_path.display()
+        ));
+    }
+
+    Ok(DownloadResult {
+        title,
+        output_path: final_output_path,
+    })
 }
 
 async fn cleanup_temp_files(audio_path: &Path, video_path: &Path) {
